@@ -423,7 +423,7 @@ jobs:
               """    struct context context;
               char *scontext2;
               u32 backup_sid, policy_generation;
-              int rc;
+              int rc, orig_rc;
 
               /* An empty security context is never valid. */
               if (!scontext_len)
@@ -437,7 +437,7 @@ jobs:
               char stack_buf2[128];
               char *scontext2;
               u32 backup_sid, policy_generation;
-              int rc;
+              int rc, orig_rc;
 
               /* An empty security context is never valid. */
               if (!scontext_len)
@@ -459,18 +459,12 @@ jobs:
           sh = replace_once(
               sh,
               """    kfree(scontext2);
-              return rc;
-          }
-
-          /*
-           * Write the security context string representation of""".replace("\n          ", "\n"),
+              if (rc != -EAGAIN)
+                  return rc;""".replace("\n          ", "\n"),
               """    if (scontext2 != stack_buf2)
                   kfree(scontext2);
-              return rc;
-          }
-
-          /*
-           * Write the security context string representation of""".replace("\n          ", "\n"),
+              if (rc != -EAGAIN)
+                  return rc;""".replace("\n          ", "\n"),
               "security_context_to_sid_live stack_buf2 free",
           )
 
