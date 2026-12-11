@@ -607,6 +607,13 @@ jobs:
           with open("drivers/kernelsu/supercall/supercall.c", "w") as f:
               f.write(sc)
 
+          print("[+] All 6 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall) applied cleanly.")
+          PYEOF
+
+      - name: ⚡ Patch USB 3.0 1500mA Charging
+        run: |
+          cd $GITHUB_WORKSPACE/device_kernel
+          python3 - << 'PYEOF'
           # --- 7. Unlock USB 3.0 SDP up to 1500mA (HC mode + VBUS AICL) in OPLUS SM8250 charger ---
           # 7a. oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c
           chg_ic_path = "oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c"
@@ -762,7 +769,7 @@ jobs:
           with open(chg_core_path, "w") as f:
               f.write(chg_core)
 
-          print("[+] All 7 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall, usb3_1500ma) applied cleanly.")
+          print("[+] USB 3.0 1500mA HC mode + AICL charging patch applied cleanly.")
           PYEOF
 
       - name: 🧰 Patch Kernel of Re:Kernel
