@@ -613,7 +613,90 @@ jobs:
           with open("drivers/kernelsu/supercall/supercall.c", "w") as f:
               f.write(sc)
 
-          print("[+] All 6 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall) applied cleanly.")
+          # --- 7. Unlock USB 3.0 SDP 900mA (4.5W) input current limit in OPLUS SM8250 charger ---
+          # 7a. oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c
+          chg_ic_path = "oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c"
+          with open(chg_ic_path, "r") as f:
+              chg_ic = f.read()
+
+          old_sdp_sw = (
+              "\t/* power source is SDP */\n"
+              "\tswitch (icl_ua) {"
+          )
+          new_sdp_sw = (
+              "\t/* power source is SDP */\n"
+              "\tif (icl_ua >= 896000 && icl_ua <= USBIN_900MA)\n"
+              "\t\ticl_ua = USBIN_900MA;\n"
+              "\tswitch (icl_ua) {"
+          )
+          assert chg_ic.count(old_sdp_sw) == 1, f"{chg_ic_path} sdp_sw count={chg_ic.count(old_sdp_sw)}"
+          chg_ic = chg_ic.replace(old_sdp_sw, new_sdp_sw, 1)
+
+          old_sdp_oplus = (
+              "#ifdef OPLUS_FEATURE_CHG_BASIC\n"
+              "\tif (icl_ua <= USBIN_150MA)\n"
+              "\t\ticl_options = 0;\n"
+              "\telse\n"
+              "\t\ticl_options = USB51_MODE_BIT;\n"
+              "#endif"
+          )
+          new_sdp_oplus = (
+              "#ifdef OPLUS_FEATURE_CHG_BASIC\n"
+              "\tif (icl_ua <= USBIN_150MA)\n"
+              "\t\ticl_options = 0;\n"
+              "\telse if (icl_ua >= USBIN_900MA)\n"
+              "\t\ticl_options = CFG_USB3P0_SEL_BIT | USB51_MODE_BIT;\n"
+              "\telse\n"
+              "\t\ticl_options = USB51_MODE_BIT;\n"
+              "#endif"
+          )
+          assert chg_ic.count(old_sdp_oplus) == 1, f"{chg_ic_path} sdp_oplus count={chg_ic.count(old_sdp_oplus)}"
+          chg_ic = chg_ic.replace(old_sdp_oplus, new_sdp_oplus, 1)
+
+          old_handle_usb = (
+              "\t\t/* if flash is active force 500mA */\n"
+              "\t\tif ((usb_current < SDP_CURRENT_UA) && is_flash_active(chg))\n"
+              "\t\t\tusb_current = SDP_CURRENT_UA;"
+          )
+          new_handle_usb = (
+              "\t\tif (usb_current >= 896000 && usb_current < USBIN_900MA)\n"
+              "\t\t\tusb_current = USBIN_900MA;\n\n"
+              "\t\t/* if flash is active force 500mA */\n"
+              "\t\tif ((usb_current < SDP_CURRENT_UA) && is_flash_active(chg))\n"
+              "\t\t\tusb_current = SDP_CURRENT_UA;"
+          )
+          assert chg_ic.count(old_handle_usb) == 1, f"{chg_ic_path} handle_usb count={chg_ic.count(old_handle_usb)}"
+          chg_ic = chg_ic.replace(old_handle_usb, new_handle_usb, 1)
+
+          with open(chg_ic_path, "w") as f:
+              f.write(chg_ic)
+
+          # 7b. oplus/kernel/charger/oplus_charger.c
+          chg_core_path = "oplus/kernel/charger/oplus_charger.c"
+          with open(chg_core_path, "r") as f:
+              chg_core = f.read()
+
+          old_usb_dt = (
+              "\trc = of_property_read_u32(node, \"qcom,input_current_usb_ma\", &chip->limits.input_current_usb_ma);\n"
+              "\tif (rc) {\n"
+              "\t\tchip->limits.input_current_usb_ma = OPCHG_INPUT_CURRENT_LIMIT_USB_MA;\n"
+              "\t}"
+          )
+          new_usb_dt = (
+              "\trc = of_property_read_u32(node, \"qcom,input_current_usb_ma\", &chip->limits.input_current_usb_ma);\n"
+              "\tif (rc) {\n"
+              "\t\tchip->limits.input_current_usb_ma = OPCHG_INPUT_CURRENT_LIMIT_USB_MA;\n"
+              "\t}\n"
+              "\tif (chip->limits.input_current_usb_ma < 900)\n"
+              "\t\tchip->limits.input_current_usb_ma = 900;"
+          )
+          assert chg_core.count(old_usb_dt) == 1, f"{chg_core_path} usb_dt count={chg_core.count(old_usb_dt)}"
+          chg_core = chg_core.replace(old_usb_dt, new_usb_dt, 1)
+
+          with open(chg_core_path, "w") as f:
+              f.write(chg_core)
+
+          print("[+] All 7 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall, usb3_900ma) applied cleanly.")
           PYEOF
 
       - name: 🧰 Patch Kernel of Re:Kernel
