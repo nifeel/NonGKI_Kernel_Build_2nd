@@ -607,7 +607,7 @@ jobs:
           with open("drivers/kernelsu/supercall/supercall.c", "w") as f:
               f.write(sc)
 
-          # --- 7. Unlock USB 3.0 SDP 900mA (4.5W) input current limit in OPLUS SM8250 charger ---
+          # --- 7. Unlock USB 3.0 SDP up to 1500mA (HC mode + VBUS AICL) in OPLUS SM8250 charger ---
           # 7a. oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c
           chg_ic_path = "oplus/kernel/charger/charger_ic/oplus_battery_msm8250.c"
           with open(chg_ic_path, "r") as f:
@@ -647,6 +647,78 @@ jobs:
           assert chg_ic.count(old_sdp_oplus) == 1, f"{chg_ic_path} sdp_oplus count={chg_ic.count(old_sdp_oplus)}"
           chg_ic = chg_ic.replace(old_sdp_oplus, new_sdp_oplus, 1)
 
+          old_sdp_gate = (
+              "\t/* configure current */\n"
+              "\tif (chg->real_charger_type == POWER_SUPPLY_TYPE_USB\n"
+              "\t\t&& (chg->typec_legacy\n"
+              "\t\t|| chg->typec_mode == POWER_SUPPLY_TYPEC_SOURCE_DEFAULT\n"
+              "\t\t|| chg->connector_type == POWER_SUPPLY_CONNECTOR_MICRO_USB)) {"
+          )
+          new_sdp_gate = (
+              "\t/* configure current */\n"
+              "\tif (chg->real_charger_type == POWER_SUPPLY_TYPE_USB\n"
+              "\t\t&& icl_ua <= USBIN_900MA\n"
+              "\t\t&& (chg->typec_legacy\n"
+              "\t\t|| chg->typec_mode == POWER_SUPPLY_TYPEC_SOURCE_DEFAULT\n"
+              "\t\t|| chg->connector_type == POWER_SUPPLY_CONNECTOR_MICRO_USB)) {"
+          )
+          assert chg_ic.count(old_sdp_gate) == 1, f"{chg_ic_path} sdp_gate count={chg_ic.count(old_sdp_gate)}"
+          chg_ic = chg_ic.replace(old_sdp_gate, new_sdp_gate, 1)
+
+          old_hc_override = (
+              "\t\trc = smblib_set_charge_param(chg, &chg->param.usb_icl, icl_ua);\n"
+              "\t\tif (rc < 0) {\n"
+              "\t\t\tsmblib_err(chg, \"Couldn't set HC ICL rc=%d\\n\", rc);\n"
+              "\t\t\tgoto out;\n"
+              "\t\t}\n"
+              "\t\ticl_override = SW_OVERRIDE_HC_MODE;"
+          )
+          new_hc_override = (
+              "\t\trc = smblib_set_charge_param(chg, &chg->param.usb_icl, icl_ua);\n"
+              "\t\tif (rc < 0) {\n"
+              "\t\t\tsmblib_err(chg, \"Couldn't set HC ICL rc=%d\\n\", rc);\n"
+              "\t\t\tgoto out;\n"
+              "\t\t}\n"
+              "#ifdef OPLUS_CUSTOM_OP_DEF\n"
+              "\t\ticl_override = (chg->real_charger_type == POWER_SUPPLY_TYPE_USB)\n"
+              "\t\t\t? SW_OVERRIDE_WIRELESS_MODE : SW_OVERRIDE_HC_MODE;\n"
+              "#else\n"
+              "\t\ticl_override = SW_OVERRIDE_HC_MODE;\n"
+              "#endif"
+          )
+          assert chg_ic.count(old_hc_override) == 1, f"{chg_ic_path} hc_override count={chg_ic.count(old_hc_override)}"
+          chg_ic = chg_ic.replace(old_hc_override, new_hc_override, 1)
+
+          old_aicl_1350 = (
+              "\tif (chg_vol < aicl_point) {\n"
+              "\t\ti = i - 2; \n"
+              "\t\tgoto aicl_pre_step;\n"
+              "\t} "
+          )
+          new_aicl_1350 = (
+              "\tif (chg_vol < aicl_point) {\n"
+              "\t\ti = (chip->charger_type == POWER_SUPPLY_TYPE_USB) ? (i - 1) : (i - 2);\n"
+              "\t\tgoto aicl_pre_step;\n"
+              "\t} "
+          )
+          assert chg_ic.count(old_aicl_1350) == 1, f"{chg_ic_path} aicl_1350 count={chg_ic.count(old_aicl_1350)}"
+          chg_ic = chg_ic.replace(old_aicl_1350, new_aicl_1350, 1)
+
+          old_aicl_1500 = (
+              "\tif (chg_vol < aicl_point) {\n"
+              "\t\ti = i - 3; //We DO NOT use 1.2A here\n"
+              "\t\tgoto aicl_pre_step;\n"
+              "\t}"
+          )
+          new_aicl_1500 = (
+              "\tif (chg_vol < aicl_point) {\n"
+              "\t\ti = (chip->charger_type == POWER_SUPPLY_TYPE_USB) ? (i - 1) : (i - 3);\n"
+              "\t\tgoto aicl_pre_step;\n"
+              "\t}"
+          )
+          assert chg_ic.count(old_aicl_1500) == 1, f"{chg_ic_path} aicl_1500 count={chg_ic.count(old_aicl_1500)}"
+          chg_ic = chg_ic.replace(old_aicl_1500, new_aicl_1500, 1)
+
           old_handle_usb = (
               "\t\t/* if flash is active force 500mA */\n"
               "\t\tif ((usb_current < SDP_CURRENT_UA) && is_flash_active(chg))\n"
@@ -681,8 +753,8 @@ jobs:
               "\tif (rc) {\n"
               "\t\tchip->limits.input_current_usb_ma = OPCHG_INPUT_CURRENT_LIMIT_USB_MA;\n"
               "\t}\n"
-              "\tif (chip->limits.input_current_usb_ma < 900)\n"
-              "\t\tchip->limits.input_current_usb_ma = 900;"
+              "\tif (chip->limits.input_current_usb_ma < 1500)\n"
+              "\t\tchip->limits.input_current_usb_ma = 1500;"
           )
           assert chg_core.count(old_usb_dt) == 1, f"{chg_core_path} usb_dt count={chg_core.count(old_usb_dt)}"
           chg_core = chg_core.replace(old_usb_dt, new_usb_dt, 1)
@@ -690,7 +762,7 @@ jobs:
           with open(chg_core_path, "w") as f:
               f.write(chg_core)
 
-          print("[+] All 7 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall, usb3_900ma) applied cleanly.")
+          print("[+] All 7 kernel optimization patches (selinux, sys, ioprio, kallsyms, netlink, supercall, usb3_1500ma) applied cleanly.")
           PYEOF
 
       - name: 🧰 Patch Kernel of Re:Kernel
